@@ -5887,9 +5887,19 @@ const Music = {
     if (!this.band || this.band.name !== name) { if (this.band) this.band.end(); this.band = new Band(a, this.out, name, rest); } else this.band.calm(rest);
     if (!this.timer) this.timer = setInterval(() => this.pump(), 120); this.pump();
   },
-  pump() { const b = this.band; if (!b) return; const n = b.ac.currentTime; if (b.t < n) b.t = n + .05; b.fill(n + .7); },   // written slightly ahead so a slow phone keeps time
-  play() { this.playing = true; this.apply(); }, halt() { clearInterval(this.timer); this.timer = 0; if (this.band) this.band.end(); this.band = null; }, stop() { this.playing = false; clearTimeout(this.pv); this.halt(); },
-  duck(sec) { if (!this.out || !this.band) return; const g = this.out.gain, t = this.out.context.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(.42, t, .06); g.setTargetAtTime(1.4, t + sec, .3); },
+  pump() { const b = this.band; if (!b) return; const n = b.ac.currentTime; this.watch(n); if (b.t < n) b.t = n + .05; b.fill(n + .7); },   // written slightly ahead so a slow phone keeps time
+  play() { this.playing = true; this.ct = -1; this.at = performance.now(); Sound.revive(); this.apply(); this.loud(); }, halt() { clearInterval(this.timer); this.timer = 0; if (this.band) this.band.end(); this.band = null; }, stop() { this.playing = false; clearTimeout(this.pv); this.halt(); },
+duck(sec) {                                          // softer while someone talks or a bell rings; always comes back by itself
+    if (!this.out || !this.band) return; const now = performance.now(); this.low = Math.max(this.low || 0, now + sec * 1000); this.level(.42, .06); clearTimeout(this.dk); this.dk = setTimeout(() => this.loud(), this.low - now);
+  },
+  loud() { clearTimeout(this.dk); this.low = 0; this.level(1.4, .3); },
+  level(v, k) { if (!this.out) return; const g = this.out.gain, t = this.out.context.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, k); },
+  /* some phones stop the page's sound when the voice speaks and never start it again: the clock of the sound then stands still */
+  watch(n) { const now = performance.now(); if (n !== this.ct) { this.ct = n; this.at = now; this.dead = false; return; } if (now - this.at > 600 && now - (this.tr || 0) > 500) { this.tr = now; Sound.revive(); } this.dead = now - this.at > 2500; },
+  tap() {                                                    // inside a tap even a strict phone allows a new sound output
+    if (!this.playing || this.mode() === 'off') return; Sound.revive(); if (!this.dead) return; const old = Sound.ac; try { const a = new (window.AudioContext || window.webkitAudioContext)(); a.resume(); Sound.ac = a; } catch (e) { return; }
+    try { old.close().catch(() => { }); } catch (e) { } clearInterval(this.timer); clearTimeout(this.dk); this.timer = 0; this.low = 0; this.band = this.out = null; this.ct = -1; this.at = performance.now(); this.dead = false; this.apply();
+  },
   sample() { this.stop(); if (this.mode() === 'off') return; Sound.wake(); this.want = 'go'; this.play(); this.pv = setTimeout(() => { if (!Run.on) this.stop(); }, 10000); }
 };
 
@@ -6194,9 +6204,10 @@ const Sound = {
   on: true, ac: null, voice: null,
   wake() { try { this.ac = this.ac || new (window.AudioContext || window.webkitAudioContext)(); this.ac.resume(); } catch (e) { } try { const v = speechSynthesis.getVoices(); this.pickVoice(v); speechSynthesis.onvoiceschanged = () => this.pickVoice(speechSynthesis.getVoices()); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { } },
   pickVoice(v) { const w = S.lang === 'bm' ? ['ms', 'id'] : ['en-GB', 'en']; this.voice = null; for (const q of w) { const f = v.find(x => x.lang.toLowerCase().replace('_', '-').startsWith(q.toLowerCase())); if (f) { this.voice = f; break; } } },
+  revive() { const a = this.ac; try { if (a && a.state !== 'running' && a.state !== 'closed') a.resume().catch(() => { }); } catch (e) { } },
   beep(f, d, g) { if (!this.on || !this.ac) return; try { const o = this.ac.createOscillator(), a = this.ac.createGain(), n = this.ac.currentTime; o.frequency.value = f; o.type = 'sine'; a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(g || .25, n + .015); a.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(a).connect(this.ac.destination); o.start(n); o.stop(n + d + .02); Music.duck(d); } catch (e) { } },
-  say(s) { if (!this.on || !this.voice) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.voice = this.voice; u.lang = this.voice.lang; u.rate = .95; speechSynthesis.speak(u); Music.duck(Math.min(12, .8 + s.length / 13)); } catch (e) { } },
-  hush() { try { speechSynthesis.cancel(); } catch (e) { } }
+  say(s) { if (!this.on || !this.voice) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.voice = this.voice; u.lang = this.voice.lang; u.rate = .95; this.now = u; const over = () => { if (this.now !== u) return; this.now = null; this.revive(); Music.loud(); }; u.onend = u.onerror = over; Music.duck(Math.min(12, .8 + s.length / 13)); speechSynthesis.speak(u); } catch (e) { } },
+  hush() { this.now = null; try { speechSynthesis.cancel(); } catch (e) { } }
 };
 /* keep the phone screen on: the browser's own lock if allowed, otherwise a tiny silent clip (never full screen) */
 let lock = null, clip = null, clipBad = false;
@@ -6299,6 +6310,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('input', e => { if (e.target.id === 'day') { if (e.target.value) setDay(e.target.value); } else if (e.target.id === 'name') { S.name = e.target.value.slice(0, 24); save(); } else if (e.target.id === 'years') { const y = Math.round(+e.target.value) || ''; S.years = y; if (y >= 6 && y <= 110) { if (groupOf(y) !== S.age) ACT.age(groupOf(y)); } save(); } if (/^(name|years)$/.test(e.target.id)) { const w = $('#pwarn'); if (w) w.innerHTML = ''; } });
 document.addEventListener('change', e => { if (e.target.id === 'day') e.target.value = S.day; });
 el.dlg.addEventListener('close', () => { if (!el.dlg.open) cvHome(); });
+for (const k of ['pointerup', 'touchend', 'click']) document.addEventListener(k, () => Music.tap(), true);
 el.dlg.addEventListener('cancel', e => { if (!Run.on) Music.stop(); if (Run.on) { e.preventDefault(); ACT.resume(); } });
 /* turn the figure with a finger, mouse or arrow keys */
 let dr = null;
