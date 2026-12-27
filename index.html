@@ -6034,7 +6034,7 @@ const Music = {
     if (!this.timer) this.timer = setInterval(() => this.pump(), 120); this.pump();
   },
   pump() { const b = this.band; if (!b) return; const n = b.ac.currentTime; this.watch(n); if (b.t < n) b.t = n + .05; b.fill(n + .7); },   // written slightly ahead so a slow phone keeps time
-  play() { this.playing = true; this.ct = -1; this.at = performance.now(); Sound.revive(); this.apply(); this.loud(); }, halt() { clearInterval(this.timer); this.timer = 0; if (this.band) this.band.end(); this.band = null; }, stop() { this.playing = false; clearTimeout(this.pv); this.halt(); },
+  play() { this.playing = true; if (!Sound.ac) Sound.open(); this.ct = -1; this.at = performance.now(); Sound.revive(); this.apply(); this.loud(); }, halt() { clearInterval(this.timer); this.timer = 0; if (this.band) this.band.end(); this.band = null; }, stop() { this.playing = false; clearTimeout(this.pv); this.halt(); },
 duck(sec) {                                          // softer while someone talks or a bell rings; always comes back by itself
     if (!this.out || !this.band) return; const now = performance.now(); this.low = Math.max(this.low || 0, now + sec * 1000); this.level(.42, .06); clearTimeout(this.dk); this.dk = setTimeout(() => this.loud(), this.low - now);
   },
@@ -6043,9 +6043,9 @@ duck(sec) {                                          // softer while someone tal
   /* some phones stop the page's sound when the voice speaks and never start it again: the clock of the sound then stands still */
   watch(n) { const now = performance.now(); if (n !== this.ct) { this.ct = n; this.at = now; this.dead = false; return; } if (now - this.at > 600 && now - (this.tr || 0) > 500) { this.tr = now; Sound.revive(); } this.dead = now - this.at > 2500; },
   tap() {                                                    // inside a tap even a strict phone allows a new sound output
-    if (!this.playing) return; Sound.revive(); if (!this.dead || this.mode() === 'off') return; const old = Sound.ac; try { const a = new (window.AudioContext || window.webkitAudioContext)(); a.resume(); Sound.ac = a; } catch (e) { return; }
-    try { old.close().catch(() => { }); } catch (e) { } clearInterval(this.timer); clearTimeout(this.dk); this.timer = 0; this.low = 0; this.band = this.out = null; this.ct = -1; this.at = performance.now(); this.dead = false; this.apply();
+    if (!Run.on && !this.playing) return; if (!Sound.ac) return Sound.open(); if (Sound.still > 1 || this.dead && this.playing && this.mode() !== 'off') return Sound.renew(); Sound.revive();
   },
+  unplug() { clearInterval(this.timer); clearTimeout(this.dk); this.timer = 0; this.low = 0; this.band = this.out = null; this.ct = -1; this.at = performance.now(); this.dead = false; },
   sample() { this.stop(); if (this.mode() === 'off') return; Sound.wake(); this.want = 'go'; this.play(); this.pv = setTimeout(() => { if (!Run.on) this.stop(); }, 10000); }
 };
 
@@ -6476,8 +6476,19 @@ function openStop(run) { const t = L(); openDlg(`<div class="dl red"><h2>${t.sto
 const Sound = {
   on: true, ac: null, voice: null,
   /* the phone's own voice is only a spare, for when the recorded voice cannot be downloaded */
-  wake() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { } try { this.ac = this.ac || new (window.AudioContext || window.webkitAudioContext)(); this.ac.resume(); } catch (e) { } if (Voice.got[Voice.who() + '-_']) return; try { const v = speechSynthesis.getVoices(); this.pickVoice(v); speechSynthesis.onvoiceschanged = () => this.pickVoice(speechSynthesis.getVoices()); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { } },
+  wake() { this.open(); if (Voice.got[Voice.who() + '-_']) return; try { const v = speechSynthesis.getVoices(); this.pickVoice(v); speechSynthesis.onvoiceschanged = () => this.pickVoice(speechSynthesis.getVoices()); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { } },
   pickVoice(v) { const w = S.lang === 'bm' ? ['ms'] : ['en-MY', 'en-SG', 'en-GB', 'en']; this.voice = null; for (const q of w) { const f = v.find(x => x.lang.toLowerCase().replace('_', '-').startsWith(q.toLowerCase())); if (f) { this.voice = f; break; } } },
+  /* Phones can leave a page's sound output dead after the game was in the background: it still says "running" but nothing is heard, and a new output made while
+     the old one is open can be dead too. So the output is closed when the game is left, and a new one is opened by the first tap after the return. */
+  open() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { } try { if (!this.ac) { this.ac = new (window.AudioContext || window.webkitAudioContext)(); this.still = 0; this.ct = -1; } const q = this.ac.resume(); if (q && q.catch) q.catch(() => { }); } catch (e) { } },
+  drop() { Voice.stop(); const a = this.ac; this.ac = null; this.still = 0; Music.unplug(); if (a) try { const q = a.close(); if (q && q.catch) q.catch(() => { }); } catch (e) { } },
+  renew() {                                                   // inside a tap: old output closed first, then a new one; a sentence that was cut is said again
+    const l = Voice.busy && Voice.last && !Voice.last[0][0].startsWith('_count') && Voice.last; this.drop(); this.open(); if (Music.playing) Music.apply(); if (l && this.on && Run.on && !Run.paused) this.say(...l);
+  },
+  look() {                                                    // once a second: is the clock of the output moving?
+    const a = this.ac; if (!a || document.hidden || !Run.on || Run.paused) { this.still = 0; this.ct = -1; return; } const n = a.currentTime; if (n !== this.ct) { this.ct = n; this.still = 0; return; } this.still++;
+    if (a.state !== 'running') this.revive(); else if (this.still === 1) try { a.suspend().then(() => { if (this.ac === a && !document.hidden) return a.resume(); }).catch(() => { }); } catch (e) { }
+  },
   revive() { const a = this.ac; try { if (a && a.state !== 'running' && a.state !== 'closed') a.resume().catch(() => { }); } catch (e) { } },
   beep(f, d, g) { if (!this.on || !this.ac) return; this.revive(); try { const o = this.ac.createOscillator(), a = this.ac.createGain(), n = this.ac.currentTime; o.frequency.value = f; o.type = 'sine'; a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(g || .25, n + .015); a.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(a).connect(this.ac.destination); o.start(n); o.stop(n + d + .02); Music.duck(d); } catch (e) { } },
   say(list, s) { Voice.say(list, s); },
@@ -6641,10 +6652,10 @@ const ACT = {
   unswap() { delete S.ov[cur.it.key]; save(); const y = scrollY; renderPlan(); scrollTo(0, y); },
   check() { openCheck(); }, close() { Music.stop(); closeDlg(); }, run() { closeDlg(); Run.start(); },
   music(v, b) { S.music = v; save(); document.querySelectorAll('#mus button').forEach(q => q.setAttribute('aria-pressed', q === b)); Music.sample(); },
-  tune(v, b) { if (Music.mode() === 'off') { S.music = Music.last || ''; if (Music.mode() === 'off') S.music = 'soft'; } else { Music.last = Music.mode(); S.music = 'off'; } b.setAttribute('aria-pressed', Music.mode() !== 'off'); if (!Run.paused) Music.apply(); save(); },
+  tune(v, b) { if (Music.mode() === 'off') { S.music = Music.last || ''; if (Music.mode() === 'off') S.music = 'soft'; } else { Music.last = Music.mode(); S.music = 'off'; } b.setAttribute('aria-pressed', Music.mode() !== 'off'); if (!Run.paused) { if (Music.mode() !== 'off') Sound.renew(); else Music.apply(); } save(); },
   bad() { Music.stop(); const t = L(); openDlg(`<div class="dl red"><h2>${t.badT}</h2><p class="sub" style="margin-top:10px">${t.badX}</p><p class="sub" style="font-weight:800;margin-top:10px">${t.badY}</p><button class="big" data-a="close">${t.close}</button></div>`); },
   end() { Run.pause(true); Run.finish(false); }, prev() { Run.jump(-1); }, skip() { Run.jump(1); }, pause() { Run.pause(!Run.paused); }, sick() { Run.pause(true); openStop(); }, resume() { closeDlg(); Run.pause(false); }, quit() { closeDlg(); Run.close(); },
-  sound(v, b) { Sound.on = !Sound.on; if (!Sound.on) Sound.hush(); b.setAttribute('aria-pressed', Sound.on); },
+  sound(v, b) { Sound.on = !Sound.on; if (!Sound.on) Sound.hush(); else if (!Run.paused) Sound.renew(); b.setAttribute('aria-pressed', Sound.on); },
   rate(v, b) { document.querySelectorAll('.rate button').forEach(q => q.setAttribute('aria-pressed', q === b)); $('#rateX').textContent = +v === 0 && (S.cs.some(c => L().adapt[c]) || phaseNow() < phaseOf(S.day)) ? L().rateJ : L().rateX[v]; }
 };
 const seen = () => { if (!S.seen) { S.seen = 1; el.hint.hidden = true; save(); } };
@@ -6659,10 +6670,10 @@ el.cv.addEventListener('pointerdown', e => { if (!scene || scene.mode !== 'solo'
 addEventListener('pointermove', e => { if (!dr) return; const d = e.clientX - dr.x; if (Math.abs(d) > 4) { V.auto = false; if (V.angle) { V.angle = null; markCam(); } V.yawTo = ST.yaw = dr.y - d * .55; V.dirty = 1; seen(); } });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { dr = null; });
 el.cv.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { V.auto = false; V.yawTo += e.key === 'ArrowLeft' ? 20 : -20; e.preventDefault(); seen(); } });
-document.addEventListener('visibilitychange', () => { if (document.hidden && Run.on && !Run.paused) Run.pause(true); else if (!document.hidden && Run.on) awake(); else if (!document.hidden) roll(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (Run.on && !Run.paused) Run.pause(true); else if (!Run.on) Music.stop(); Sound.drop(); } else if (!document.hidden && Run.on) awake(); else if (!document.hidden) roll(); });
 /* a page left open overnight moves on to the new day */
 function roll() { if (dayNo() === dayOn) return; dayOn = dayNo(); setToday(); S.peek = null; if (S.view === 'set') { const i = $('#day'); if (i) i.innerHTML = dayBox(); } else { S.sel = null; renderPlan(); } save(); }
-setInterval(() => { if (!Run.on && !document.hidden) roll(); }, 20000);      // a page left open changes to the next day at midnight by itself
+setInterval(() => Sound.look(), 1000); setInterval(() => { if (!Run.on && !document.hidden) roll(); }, 20000);      // a page left open changes to the next day at midnight by itself
 addEventListener('hashchange', () => { if (location.hash === '#' + code() || Run.on) return; const h = readCode(location.hash); if (h) { fromLink(h); S.sel = S.peek = null; show('plan'); } });
 if (window.ResizeObserver) new ResizeObserver(() => fitStage()).observe(el.stage); addEventListener('resize', () => { if (Run.on && Run.pic) { const q = Run.cue; Run.fit(); if (q) Run.setCue(q); } fitStage(); });
 
