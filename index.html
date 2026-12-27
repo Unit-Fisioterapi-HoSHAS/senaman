@@ -5788,7 +5788,18 @@ const POOL = {
 const WORK = { a: { k: [40, 45, 45], r: [40, 45, 45], d: [40, 45, 45], w: [40, 45, 45] }, b: { k: [40, 40, 45], r: [40, 45, 50], d: [40, 45, 50], w: [40, 45, 50] } };
 /* strength days keep 20/40 in every phase with high blood pressure, asthma, easy falls, fragile bones or numb feet (unit, 26 Dec 2026) */
 const KEEP40 = ['t', 'a', 'i', 'z', 'n'];
-function workSec(kind, age, ph, cs) { let w = WORK[kind][age][ph - 1]; if (cs.includes('j') || cs.includes('s')) w = Math.min(w, [30, 30, 35][ph - 1]); if (cs.includes('a') || kind === 'a' && cs.some(c => KEEP40.includes(c))) w = Math.min(w, 40); return w; }
+/* nobody is changed by this who has any health condition, is under 13 or is 60 and over: 13 to 59 with no condition ticked start at 15/45; stamina days then go to 10/50 from Phase 2.
+   Strength days stay at 15/45: ten seconds fewer rest give no extra held repetition (unit, 27 Dec 2026) */
+const isFit = (age, cs) => (age === 'r' || age === 'd') && !cs.length;
+const WORKFIT = { a: [45, 45, 45], b: [45, 50, 50] };
+/* harder exercises for adults of 18 to 59 with no condition, still without jumping: half squat from Phase 1, knee push-up from Phase 2; step jack and knee lift from Phase 1, step-up from Phase 2, all three in every stamina menu of Phase 3 */
+const LISTFIT = {
+  a: (ph, v) => { const L = LIST.a.d(ph, v); return v === 1 ? L : L.map((q, i) => i === 0 ? ['squat', 'sts'] : i === 1 && ph > 1 ? ['kneepush', 'wallpush'] : q); },
+  b: (ph, v) => [[['march', 'stepjack', 'punch', 'kneelift'], ['sidestep', 'kneelift', 'punch', 'stepjack'], ['march', 'stepjack', 'sidestep', 'kneelift']],
+    [['stepjack', 'punch', 'stepup', 'kneelift'], ['sidestep', 'kneelift', 'punch', 'stepup'], ['march', 'stepup', 'sidestep', 'stepjack']],
+    [['stepjack', 'punch', 'stepup', 'kneelift'], ['stepup', 'sidestep', 'kneelift', 'stepjack'], ['march', 'stepjack', 'stepup', 'kneelift']]][ph - 1][v].map(q => [q]).concat([['*']])
+};
+function workSec(kind, age, ph, cs) { if (isFit(age, cs)) return WORKFIT[kind][ph - 1]; let w = WORK[kind][age][ph - 1]; if (cs.includes('j') || cs.includes('s')) w = Math.min(w, [30, 30, 35][ph - 1]); if (cs.includes('a') || kind === 'a' && cs.some(c => KEEP40.includes(c))) w = Math.min(w, 40); return w; }
 
 const phaseOf = day => day <= 30 ? 1 : day <= 60 ? 2 : 3, menuOf = day => Math.floor((day - 1) / 2) % 3;
 const SIDED = ['row', 'sidelift', 'backlift'], SIDEMIN = 0;       // the exercises with two sides have no hold any more, so both sides always fit
@@ -5802,7 +5813,7 @@ function makePlan(o) {                                        // o: {age, ph, ki
     let own = 0; if (ov[key] && !FIXED.includes(key) && free(ov[key]) && TAG[ov[key]] && POOL[blk].includes(ov[key]) && allowed(ov[key], age, cs)) { own = ov[key] !== id ? 1 : 0; id = ov[key]; }
     used.push(id); const why = !own && id !== base ? cs.filter(c => NOT[c](tagOf(base, age, cs))) : []; return { key, id, why, own };
   }); };
-  const W = pick('w', LIST.w[age === 'r' ? 'k' : age](v)), M = pick(kind, LIST[kind][age](ph, v)), C = pick('c', LIST.c[kind](v));
+  const W = pick('w', LIST.w[age === 'r' ? 'k' : age](v)), M = pick(kind, age === 'd' && isFit(age, cs) ? LISTFIT[kind](ph, v) : LIST[kind][age](ph, v)), C = pick('c', LIST.c[kind](v));
   const slots = [], add = (it, sec, work, rest, x) => slots.push(Object.assign({ sec, id: it.id, key: it.key, easy: it.easy || 0, ctx: ctxOf(it.id, age, cs), work, rest }, x));
   W.forEach(it => add(it, 'w', 60, 0));
   const wk = workSec(kind, age, ph, cs), wkOf = it => wk;
