@@ -5019,8 +5019,10 @@ const makeMat = (p, t, share) => {                     // p: part from the perso
 const b64 = (s, K) => { const b = atob(s), n = b.length, a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = b.charCodeAt(i); return new K(a.buffer); };
 /* fingers move, so the shade stored between them must stay light */
 function fingers(n, j, w) { for (let i = 0; i < n.length; i += 4) { let q = 0; for (let k = 0; k < 4; k++) { const b = (j[i + k] - 7) % 30; if (j[i + k] >= 7 && b >= 8 && b <= 22) q += w[i + k]; } if (q > 60) n[i + 3] = Math.max(n[i + 3], 60 + Math.min(30, (q - 60) * .3)); } }
+/* a shoe goes with the foot, not with the shin: only its collar follows the shin a little */
+function shoes(q, j, w) { for (let i = 0; i < j.length; i += 4) { const h = Math.max(0, Math.min(1, (q[i + 1] / 32767 - .5) / .5)), keep = h * h * .4; for (let k = 0; k < 4; k++) if (j[i + k] === 34 || j[i + k] === 64) { const m = Math.round(w[i + k] * (1 - keep)), f = j[i + k] + 1; let to = -1; for (let n = 0; n < 4; n++) if (j[i + n] === f && w[i + n]) to = n; if (to < 0) { if (keep < .2) j[i + k] = f; } else { w[i + k] -= m; w[i + to] += m; } } } }
 function makeGeo(p) {
-  const g = new T.BufferGeometry(), A = (n, s, K, k, norm) => s && g.setAttribute(n, new T.BufferAttribute(b64(s, K), k, norm)); A('position', p.p, Int16Array, 4, true); A('nrm', p.q, Int8Array, 4, true); if (p.n === 'skin') fingers(g.attributes.nrm.array, b64(p.j, Uint8Array), b64(p.w, Uint8Array)); A('uv', p.t, Uint16Array, 2, true); if (p.j) { A('bi', p.j, Uint8Array, 4, false); A('bw', p.w, Uint8Array, 4, true); }
+  const g = new T.BufferGeometry(), A = (n, s, K, k, norm) => s && g.setAttribute(n, new T.BufferAttribute(b64(s, K), k, norm)); A('position', p.p, Int16Array, 4, true); A('nrm', p.q, Int8Array, 4, true); if (p.n === 'skin') fingers(g.attributes.nrm.array, b64(p.j, Uint8Array), b64(p.w, Uint8Array)); A('uv', p.t, Uint16Array, 2, true); if (p.j && p.n === 'shoes') { const j = b64(p.j, Uint8Array), w = b64(p.w, Uint8Array); shoes(g.attributes.position.array, j, w); g.setAttribute('bi', new T.BufferAttribute(j, 4, false)); g.setAttribute('bw', new T.BufferAttribute(w, 4, true)); } else if (p.j) { A('bi', p.j, Uint8Array, 4, false); A('bw', p.w, Uint8Array, 4, true); }
   if (p.g) A('tan4', p.g, Int8Array, 4, true); if (p.mo) { const ix = b64(p.mi, Uint16Array); p.mo.forEach((m, i) => { const q = b64(m, Int8Array), a = new Int8Array(p.v * 4); for (let k = 0; k < ix.length; k++) { const o = ix[k] * 4; a[o] = q[k * 3]; a[o + 1] = q[k * 3 + 1]; a[o + 2] = q[k * 3 + 2]; } g.setAttribute('mo' + i, new T.BufferAttribute(a, 4, true)); }); } g.setIndex(new T.BufferAttribute(b64(p.i, p.v < 65536 ? Uint16Array : Uint32Array), 1)); return g;
 }
 return { UNI, GLSL_COMMON, shFrom, envFrom, makeMat, makeGeo, b64, raw, quad, FLAT_VS, QUAD_VS, ROOM_FS, FLOOR_FS, LEAF_FS, OVER_FS, BLUR_FS, COPY_FS, NOBONES };
@@ -5087,7 +5089,7 @@ class Figure {
 function zoneTable(r) {                                       // where the working muscles are, on the standing model
   const H = r.H, J = r.J, d = r.bLeg[1], a = r.bArm[1], hp = J[SB(1, 'th1')], kn = J[SB(1, 'sn')], sh = J[SB(1, 'ua1')], el = J[SB(1, 'fa1')], fa = J[SB(1, 'ha')].clone().sub(el).normalize();
   const P = (o, dir, t, z) => [o.x + dir.x * t, o.y + dir.y * t, o.z + dir.z * t + z * H];
-  const Z = { quad: [P(hp, d, r.T * .30, .062), P(hp, d, r.T * .86, .050), .060], ham: [P(hp, d, r.T * .36, -.062), P(hp, d, r.T * .90, -.046), .058], calf: [P(kn, d, r.S * .12, -.050), P(kn, d, r.S * .58, -.046), .052], shin: [P(kn, d, r.S * .15, .044), P(kn, d, r.S * .7, .036), .042],
+  const Z = { quad: [P(hp, d, r.T * .30, .062), P(hp, d, r.T * .86, .050), .060], hams: [[hp.x + d.x * r.T * .34 + .030 * H, hp.y + d.y * r.T * .34, hp.z + d.z * r.T * .34 - .040 * H], [hp.x + d.x * r.T * .88 + .022 * H, hp.y + d.y * r.T * .88, hp.z + d.z * r.T * .88 - .032 * H], .056], ham: [P(hp, d, r.T * .36, -.062), P(hp, d, r.T * .90, -.046), .058], calf: [P(kn, d, r.S * .12, -.050), P(kn, d, r.S * .58, -.046), .052], shin: [P(kn, d, r.S * .15, .044), P(kn, d, r.S * .7, .036), .042],
     delt: [[sh.x + .016 * H, sh.y + .010 * H, sh.z], [sh.x + a.x * r.UA * .34 + .012 * H, sh.y + a.y * r.UA * .34, sh.z + a.z * r.UA * .34], .052], fore: [P(el, fa, r.FA * .16, .022), P(el, fa, r.FA * .72, .016), .040], tri: [P(sh, a, r.UA * .34, -.040), P(sh, a, r.UA * .92, -.032), .046], bi: [P(sh, a, r.UA * .36, .040), P(sh, a, r.UA * .92, .032), .046] };
   const R = { chest: .050, upback: .054, lowback: .050, belly: .050, glute: .060, hip: .052, side: .052, hipf: .044 }, N = r.D.zn; for (const k in R) Z[k] = [N[k][0], N[k][1], R[k]]; return Z;
 }
@@ -5275,12 +5277,14 @@ X.slowwalk = { z: [], v: 32, st: [0, 1, 3], P(r, c) {
   return [[N, .05, .62], [K, .05, .62], [N, .05, .62], [mirror(K), .05, .62]]; }, props: c => c.sit ? ['chair'] : [] };
 X.calfst = { z: ['calf'], zs: -1, v: -112, hold: 1, side: 1, st: [0, 1, 1], P(r, c) {
   const zw = .40 * r.H, y = r.shY - .055 * r.H, hf = s => Object.assign(flatW(s * .12 * r.H, y, zw - r.palm, s), { e: [s * .5, -1, -.3] });
-  const g = k => base(r, { p: [0, r.hipY - (.052 + k * .003) * r.H, (.054 + k * .004) * r.H], pr: [7, 0, 0], sp: [2, 0, 0], ns: 1, lL: legW(r, 1, r.st, .13 * r.H, 2), lR: legW(r, -1, -r.st, -.235 * r.H, 2), aL: hf(1), aR: hf(-1) });
+  const g = k => base(r, { p: [0, r.hipY - (.036 + k * .003) * r.H, (.050 + k * .006) * r.H], pr: [7, 0, 0], sp: [2, 0, 0], ns: 1, lL: legW(r, 1, r.st, .14 * r.H, 2), lR: legW(r, -1, -r.st, -.185 * r.H, 2), aL: hf(1), aR: hf(-1) });
   return [[base(r, { ns: 1, p: [0, r.hipY, .10 * r.H], pr: [3, 0, 0], lL: legW(r, 1, r.st, .10 * r.H, 4), lR: legW(r, -1, -r.st, .10 * r.H, 4), aL: hf(1), aR: hf(-1) }), 1.0, 1.1], [g(0), .5, 1.8], [g(1), .5, 1.8], [g(0), .5, 1.1]]; }, props: () => ['wall'] };
-X.hamst = { z: ['ham'], zs: 1, v: 68, hold: 1, side: 1, st: [0, 1, 1], P(r, c) {
-  const h = HSEAT(r), S = seat(r, h), y = S.p[1], hz = .05, reach = Math.sqrt(Math.max(.02, r.L * r.L * .985 - Math.pow(y - r.ank * 1.25, 2)));
-  const g = (a, k) => seat(r, h, { p: [0, y, hz], pr: [a * .75, 0, 0], sp: [a * .25, 0, 0], hd: [-a * .35, 0, 0], ns: 1, lL: { w: [r.hx * 1.1, r.ank * 1.16, hz + reach], fp: -32, y: 3, e: [0, 1, .2] }, lR: legW(r, -1, -r.hx * 1.4, S.kz - .02, 8), aL: { u: [.12, -.80, .55], f: [-.10, -.75, .75] }, aR: { u: [-.12, -.80, .55], f: [-.02, -.75, .75] } });
-  return [[g(2, 0), 1.0, 1.4], [g(27, 0), .5, 1.8], [g(31, 1), .5, 1.8], [g(27, 0), .5, 1.2]]; }, props: () => ['chair'] };
+/* sitting on the front of the chair, one leg straight; the trunk tips forward at the hips with a flat back, one hand resting on each thigh */
+X.hamst = { z: ['ham'], zv: ['hams'], zs: 1, v: 78, hold: 1, side: 1, st: [0, 1, 1], P(r, c) {
+  const h = HSEAT(r), S = seat(r, h), y = S.p[1], k = r.H / 1.65, hz = .115 * k, zf = S.kz + .03, reach = Math.sqrt(Math.max(.02, r.L * r.L * .985 - Math.pow(y - r.ank * 1.25, 2)));
+  const lR = legW(r, -1, -r.hx * 1.5, zf, 8), q = ik(v3(-r.hx, y, hz), v3(lR.w), r.T, r.S, v3(0, 0, 1)), kl = ik(v3(r.hx, y, hz), v3(r.hx * 1.1, r.ank * 1.16, hz + reach), r.T, r.S, v3(0, 1, .2)), on = (s, d, m) => { const w = v3(s * r.hx, y, hz).addScaledVector(d, r.T * m), n = v3(0, d.z, -d.y).normalize().multiplyScalar(r.palm + .080 * k); return { w: [w.x + s * .012 * k, w.y + n.y, w.z + n.z], e: [s * .8, -.3, -.6], hd: [-s * .08, d.y - .04, d.z], pn: [0, -n.y, -n.z], g: 'open' }; };
+  const g = (a, m) => seat(r, h, { p: [0, y, hz], pr: [a * .78, 0, 0], sp: [a * .22, 0, 0], hd: [-a * .35, 0, 0], ns: 1, lL: { w: [r.hx * 1.1, r.ank * 1.16, hz + reach], fp: -32, y: 3, e: [0, 1, .2] }, lR, aL: on(1, kl.u, m), aR: on(-1, q.u, Math.min(m, .66)) });
+  return [[g(3, .60), 1.0, 1.4], [g(36, .84), .5, 1.8], [g(41, .90), .5, 1.8], [g(36, .84), .5, 1.2]]; }, props: () => ['chair'] };
 /* standing quadriceps stretch: tall behind the chair, one hand on it; the other hand holds the ankle behind and draws the heel to the buttock, knee pointing at the floor.
    ankleAt works out where the ankle is and which way the shin points, so that the hand really takes hold of it */
 const ankleAt = (r, K) => { const P = prepKey(r, K).P, B_ = solveSpine(r, P), L = K.lR, d = v => v3(v).normalize().applyQuaternion(B_.qp), f = d(L.f); return { q: hipJ(r, B_, -1).addScaledVector(d(L.u), r.T).addScaledVector(f, r.S), f }; };
@@ -6226,7 +6230,7 @@ function sceneLine() {                                        // the four age gr
 function sceneSolo(id, ctx, o) {
   if (!ST) return; o = o || {}; clearScene(); const w = who(), r = makeRig(w[0], w[1]), mv = new Move(id, r, ctx), n = want; scene = { mode: 'solo', figs: [], mv, pr: null, id, pt: null }; V.t = 0; V.flip = false; V.hold = o.hold == null ? null : o.hold; V.auto = true; V.yawTo = homeYaw(mv); if (V.angle) { V.auto = false; V.yawTo = angleYaw(mv); } ST.yaw = V.yawTo; V.cam = null; V.dirty = 1;
   if (o.sec) glow(o.sec); if (!Run.on) tidy([w, V.keep]);
-  const put = () => { const f = figOf(w); f.off = onMat(mv); f.turn = 0; scene.pr = buildProps(mv, ST.props); scene.pts = mv.points().concat(scene.pr.pts); f.setZones(mv.x.z, mv.x.zs || 0); ST.S.add(f.group); scene.figs = [f]; V.cam = null; V.dirty = 1; swish(); busy(); setCoach(o.coach || ''); };
+  const put = () => { const f = figOf(w); f.off = onMat(mv); f.turn = 0; scene.pr = buildProps(mv, ST.props); scene.pts = mv.points().concat(scene.pr.pts); f.setZones(mv.x.zv || mv.x.z, mv.x.zs || 0); ST.S.add(f.group); scene.figs = [f]; V.cam = null; V.dirty = 1; swish(); busy(); setCoach(o.coach || ''); };
   if (personReady(w) && PROPS.chair44) put(); else { busy(); Promise.all([loadPerson(w), loadProps()]).then(() => { if (want === n) put(); clinic(); }).catch(() => { if (want === n) oops(); }); }
 }
 /* the physiotherapist stands behind and beside the person, facing the viewer, when there is room in the picture */
@@ -6246,7 +6250,7 @@ const ANGLE = { front: 8, q: 42, side: 88 }, FACEUP = { front: 148, q: 58, side:
 const near = w => w + Math.round((ST.yaw - w) / 360) * 360;
 const camSeg = cls => { const t = L(); return `<div class="${cls}" role="group" aria-label="${t.angle}">${['front', 'q', 'side'].map(v => `<button data-a="turn" data-v="${v}" ${pressed(V.angle === v)}>${t[v]}</button>`).join('')}</div>`; };
 const markCam = () => document.querySelectorAll('[data-a=turn]').forEach(b => b.setAttribute('aria-pressed', V.angle === b.dataset.v));
-function setFlip(on) { if (!scene || scene.mode !== 'solo' || V.flip === on) return; V.flip = on; const f = scene.figs[0]; if (f) f.setZones(scene.mv.x.z, (scene.mv.x.zs || 0) * (on ? -1 : 1)); if (V.auto) V.yawTo = homeYaw(scene.mv, on); else if (V.angle) V.yawTo = near(angleYaw(scene.mv, on)); V.t = 0; V.dirty = 1; }
+function setFlip(on) { if (!scene || scene.mode !== 'solo' || V.flip === on) return; V.flip = on; const f = scene.figs[0]; if (f) f.setZones(scene.mv.x.zv || scene.mv.x.z, (scene.mv.x.zs || 0) * (on ? -1 : 1)); if (V.auto) V.yawTo = homeYaw(scene.mv, on); else if (V.angle) V.yawTo = near(angleYaw(scene.mv, on)); V.t = 0; V.dirty = 1; }
 const GEST = { k: 'greet', r: 'idle', d: 'idle', w: 'idle', p: 'greet' };
 function drawLine(dt) {
   ST.pitch = 5; const asp = ST.C.aspect, t = Math.tan(FOV / 2 * D2R), bot = 62 / ST.Hh, topm = .045, vis = Math.max(1.80 / (1 - bot - topm), 2.30 / asp), dist = vis / 2 / t, w = vis * asp / 4;
@@ -6288,7 +6292,7 @@ function thumbs() {
   if (glFail || !ST) return false; const w = who(); while (TQ.length && (!TQ[0].cv.isConnected || TQ[0].w !== w)) TQ.shift(); if (!TQ.length || !personReady(w) || !PROPS.chair44 || !ST.W) return false; const j = TQ.shift();
   const keep = ST.S.children.filter(q => q.userData.fig), old = ST.props, y = ST.yaw, p = ST.pitch, v = ST.view, mid = ST.mid.clone(), reach = ST.reach; keep.forEach(g => ST.S.remove(g)); ST.S.remove(old); ST.props = T2P; ST.S.add(T2P);
   try {
-    const f = figOf(w, 'x'), mv = new Move(j.id, f.r, j.ctx), pr = buildProps(mv, T2P); f.off = onMat(mv); f.turn = 0; ST.S.add(f.group); f.setZones(mv.x.z, (mv.x.zs || 0) * (j.flip ? -1 : 1)); f.zones.amt.value = .85; f.apply(mv.key(j.pick, j.flip), 0); moveBottles(f, pr.bottles, j.flip); ST.yaw = j.yaw == null ? homeYaw(mv, j.flip) : j.yaw; ST.pitch = 8; const pts = mv.scan(j.keys.map(k => [k, j.flip])).concat(pr.pts.filter(q => q[1] < 1)); let a = [9, -9, 9, -9]; for (const q of pts) a = [Math.min(a[0], q[0]), Math.max(a[1], q[0]), Math.min(a[2], q[2]), Math.max(a[3], q[2])]; ST.mid.set((a[0] + a[1]) / 2, .8, (a[2] + a[3]) / 2); ST.reach = 1.3;
+    const f = figOf(w, 'x'), mv = new Move(j.id, f.r, j.ctx), pr = buildProps(mv, T2P); f.off = onMat(mv); f.turn = 0; ST.S.add(f.group); f.setZones(mv.x.zv || mv.x.z, (mv.x.zs || 0) * (j.flip ? -1 : 1)); f.zones.amt.value = .85; f.apply(mv.key(j.pick, j.flip), 0); moveBottles(f, pr.bottles, j.flip); ST.yaw = j.yaw == null ? homeYaw(mv, j.flip) : j.yaw; ST.pitch = 8; const pts = mv.scan(j.keys.map(k => [k, j.flip])).concat(pr.pts.filter(q => q[1] < 1)); let a = [9, -9, 9, -9]; for (const q of pts) a = [Math.min(a[0], q[0]), Math.max(a[1], q[0]), Math.min(a[2], q[2]), Math.max(a[3], q[2])]; ST.mid.set((a[0] + a[1]) / 2, .8, (a[2] + a[3]) / 2); ST.reach = 1.3;
     ST.still(j.cv, pts, { t: .06, b: .07, l: .05, r: .05 }); j.cv.classList.add('ok'); ST.S.remove(f.group);
   } finally { ST.S.remove(T2P); ST.props = old; ST.S.add(old); keep.forEach(g => ST.S.add(g)); ST.yaw = y; ST.pitch = p; ST.view = v; ST.mid.copy(mid); ST.reach = reach; } return true;
 }
